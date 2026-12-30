@@ -1,0 +1,1937 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LLM Inspector — Session / Task / Request</title>
+  <style>
+    /* DeepSeek Harness Web-inspired design tokens (--dsw-*) */
+    :root {
+      color-scheme: light;
+      --bg-canvas: #ffffff;
+      --bg-sidebar: #f7f8fa;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f2f4f7;
+      --bg-hover: #eceff4;
+      --bg-active: #e9eeff;
+      --bg-code: #f6f8fb;
+      --border: #e5e8ef;
+      --border-soft: #eef0f5;
+      --text: #111827;
+      --text-2: #4b5563;
+      --muted: #6b7280;
+      --accent: #4d6bfe;
+      --accent-soft: #edf1ff;
+      --green: #16a34a;
+      --green-soft: #ecfdf3;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --purple: #6d28d9;
+      --purple-soft: #f5f3ff;
+      --cyan: #0e7490;
+      --cyan-soft: #ecfeff;
+      --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 12px;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root[data-theme="system"] {
+        color-scheme: dark;
+        --bg-canvas: #141518;
+        --bg-sidebar: #1a1c20;
+        --bg-surface: #1e2026;
+        --bg-subtle: #252830;
+        --bg-hover: #2a2e37;
+        --bg-active: #202944;
+        --bg-code: #16181d;
+        --border: #2c303a;
+        --border-soft: #242830;
+        --text: #eceef2;
+        --text-2: #b4bcc8;
+        --muted: #848d9c;
+        --accent: #6b85ff;
+        --accent-soft: rgba(107, 133, 255, 0.14);
+        --green: #4ade80;
+        --green-soft: rgba(74, 222, 128, 0.12);
+        --amber: #fbbf24;
+        --amber-soft: rgba(251, 191, 36, 0.12);
+        --red: #f87171;
+        --red-soft: rgba(248, 113, 113, 0.12);
+        --purple: #a78bfa;
+        --purple-soft: rgba(167, 139, 250, 0.13);
+        --cyan: #22d3ee;
+        --cyan-soft: rgba(34, 211, 238, 0.11);
+        --shadow-sm: none;
+      }
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg-canvas: #141518;
+      --bg-sidebar: #1a1c20;
+      --bg-surface: #1e2026;
+      --bg-subtle: #252830;
+      --bg-hover: #2a2e37;
+      --bg-active: #202944;
+      --bg-code: #16181d;
+      --border: #2c303a;
+      --border-soft: #242830;
+      --text: #eceef2;
+      --text-2: #b4bcc8;
+      --muted: #848d9c;
+      --accent: #6b85ff;
+      --accent-soft: rgba(107, 133, 255, 0.14);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.12);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.12);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.12);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.13);
+      --cyan: #22d3ee;
+      --cyan-soft: rgba(34, 211, 238, 0.11);
+      --shadow-sm: none;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%; margin: 0;
+      background: var(--bg-canvas); color: var(--text);
+      font-family: var(--sans); font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+    .app { display: grid; grid-template-columns: 356px 1fr; height: 100vh; overflow: hidden; transition: grid-template-columns .18s ease; }
+    .app.collapsed { grid-template-columns: 56px 1fr; }
+
+    /* Sidebar (DeepSeek Harness Web soft rail) */
+    .sidebar {
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden; min-height: 0;
+    }
+    .brand {
+      padding: 12px 12px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .logo {
+      width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+      background: var(--accent); color: #fff;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 12px; letter-spacing: -0.5px;
+      box-shadow: 0 2px 6px rgba(77, 107, 254, 0.28);
+    }
+    .brand h1 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+    .live-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--green); flex-shrink: 0; }
+    .live-dot.off { background: var(--red); }
+    .icon-btn {
+      width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 7px;
+      background: transparent; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; flex-shrink: 0;
+    }
+    .icon-btn:hover { background: var(--bg-hover); border-color: transparent; color: var(--text); }
+    .icon-btn.danger:hover { background: var(--red-soft); color: var(--red); }
+    .app.collapsed .hide-collapsed { display: none !important; }
+    .app.collapsed .brand { justify-content: center; flex-direction: column; gap: 10px; padding: 12px 0; }
+
+    .controls { padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--border); }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .seg { display: inline-flex; background: var(--bg-subtle); padding: 2px; border-radius: 8px; border: 1px solid var(--border-soft); }
+    .seg button {
+      border: none; border-radius: 6px; padding: 3px 9px; font-size: 11.5px;
+      background: transparent; color: var(--muted); font-weight: 500;
+    }
+    .seg button.active { background: var(--bg-surface); color: var(--text); box-shadow: var(--shadow-sm); }
+    input, select, button {
+      font: inherit; color: var(--text);
+      background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 9px; transition: border-color .12s, background .12s;
+    }
+    input::placeholder { color: var(--muted); }
+    input[type="checkbox"] { padding: 0; accent-color: var(--accent); width: 13px; height: 13px; }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    button { cursor: pointer; }
+    button:hover { background: var(--bg-hover); }
+    button.danger:hover { border-color: var(--red); color: var(--red); background: var(--red-soft); }
+
+    /* Clean flat tree */
+    .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .node-session { border-radius: var(--radius-md); overflow: hidden; flex-shrink: 0; }
+    .node-session > .tree-row { border-radius: var(--radius-md); }
+    .node-session.selected > .tree-row { background: var(--bg-active); }
+    .tree-row {
+      display: flex; align-items: flex-start; gap: 6px;
+      padding: 8px 9px; cursor: pointer; user-select: none; border-radius: 8px;
+      transition: background .1s;
+    }
+    .tree-row:hover { background: var(--bg-hover); }
+    .chev { width: 14px; height: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 10px; flex-shrink: 0; margin-top: 1px; }
+    .tree-body { flex: 1; min-width: 0; }
+    .tree-title-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .tree-title { font-weight: 550; font-size: 12.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tree-sub { display: flex; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 11px; margin-top: 3px; align-items: center; }
+
+    .tree-children {
+      margin: 2px 0 4px 16px; padding-left: 8px;
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .node-task { border-radius: 8px; overflow: hidden; flex-shrink: 0; }
+    .node-task.selected > .tree-row { background: var(--purple-soft); }
+    .task-children {
+      margin: 2px 0 4px 15px; padding-left: 8px;
+      border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .node-req {
+      border-radius: 8px; padding: 7px 9px; cursor: pointer; flex-shrink: 0;
+      border: 1px solid transparent;
+      transition: background .1s, border-color .1s;
+    }
+    .node-req:hover { background: var(--bg-hover); }
+    .node-req.active { background: var(--bg-active); border-color: rgba(77, 107, 254, 0.3); }
+    .node-req.err .req-step { background: var(--red-soft); color: var(--red); }
+    .node-req.pend .req-step { background: var(--amber-soft); color: var(--amber); }
+    .req-step {
+      font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+      color: var(--accent); background: var(--accent-soft);
+      padding: 0 5px; border-radius: 5px; line-height: 17px;
+    }
+
+    /* Soft semantic chips */
+    .badge {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 1px 6px; border-radius: 99px;
+      font-size: 10.5px; font-weight: 550; line-height: 16px;
+    }
+    .b-ok { background: var(--green-soft); color: var(--green); }
+    .b-err { background: var(--red-soft); color: var(--red); }
+    .b-pend { background: var(--amber-soft); color: var(--amber); }
+    .b-proto { background: var(--accent-soft); color: var(--accent); }
+    .b-harness { background: var(--purple-soft); color: var(--purple); }
+    .b-cache { background: var(--cyan-soft); color: var(--cyan); }
+    .b-tool { background: var(--amber-soft); color: var(--amber); }
+    .b-dim { background: var(--bg-subtle); color: var(--muted); }
+
+    /* Main workspace */
+    .main { display: flex; flex-direction: column; overflow: hidden; min-height: 0; background: var(--bg-canvas); }
+    .detail-header {
+      padding: 14px 24px; border-bottom: 1px solid var(--border);
+      background: var(--bg-canvas);
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .detail-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .detail-title strong { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .detail-title code { font-family: var(--mono); color: var(--muted); font-size: 11.5px; background: var(--bg-subtle); padding: 1px 6px; border-radius: 5px; }
+    .breadcrumb { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-bottom: 4px; }
+    .tabs {
+      display: flex; gap: 4px; padding: 0 20px;
+      border-bottom: 1px solid var(--border); background: var(--bg-canvas);
+      overflow-x: auto;
+    }
+    .tab {
+      background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+      padding: 10px 10px; color: var(--muted); font-weight: 500; font-size: 12.5px; white-space: nowrap;
+    }
+    .tab:hover { color: var(--text); background: transparent; }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+    .content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px 32px; }
+    .empty {
+      height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: var(--muted); gap: 8px; padding: 24px; text-align: center;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .stat {
+      background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); padding: 11px 13px; box-shadow: var(--shadow-sm);
+    }
+    .stat .label { color: var(--muted); font-size: 11px; margin-bottom: 4px; }
+    .stat .value { font-size: 15px; font-weight: 600; font-family: var(--mono); letter-spacing: -0.02em; }
+    .card {
+      background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); margin-bottom: 12px; overflow: hidden; box-shadow: var(--shadow-sm);
+    }
+    .card-hd {
+      padding: 8px 14px; border-bottom: 1px solid var(--border-soft);
+      background: var(--bg-sidebar);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-weight: 600; font-size: 12px; color: var(--text-2);
+    }
+    .card-bd { padding: 12px 14px; }
+    pre { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+    .copy-btn { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--bg-surface); }
+
+    /* Timeline */
+    .timeline { display: flex; flex-direction: column; gap: 8px; }
+    .tl-item {
+      display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center;
+      padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); cursor: pointer; transition: border-color .12s, background .12s;
+    }
+    .tl-item:hover { border-color: var(--accent); background: var(--bg-sidebar); }
+    .tl-idx {
+      font-family: var(--mono); font-weight: 600; font-size: 12px;
+      color: var(--accent); text-align: center; background: var(--accent-soft);
+      padding: 4px 0; border-radius: 7px;
+    }
+
+    /* Messages (clean DeepSeek conversation feel) */
+    .msg { border-left: 3px solid var(--border); }
+    .msg.role-user { border-left-color: var(--accent); }
+    .msg.role-assistant { border-left-color: var(--green); }
+    .msg.role-tool { border-left-color: var(--amber); }
+    .blk { border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; margin-top: 8px; background: var(--bg-code); }
+    .blk:first-child { margin-top: 0; }
+    .blk-hd { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 6px; font-family: var(--mono); }
+    .blk.thinking { border-color: rgba(109, 40, 217, 0.25); background: var(--purple-soft); }
+    .blk.tool_use, .blk.tool_call, .blk.function_call { border-color: rgba(180, 83, 9, 0.25); background: var(--amber-soft); }
+    .blk.tool_result, .blk.function_call_output { border-color: rgba(14, 116, 144, 0.25); background: var(--cyan-soft); }
+
+    /* Tools accordion */
+    details.tool { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 8px; overflow: hidden; box-shadow: var(--shadow-sm); }
+    details.tool summary { padding: 10px 14px; cursor: pointer; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 8px; list-style: none; }
+    details.tool summary::-webkit-details-marker { display: none; }
+    details.tool summary:hover { background: var(--bg-sidebar); }
+    details.tool[open] summary { border-bottom: 1px solid var(--border-soft); background: var(--bg-sidebar); }
+    .tool-body { padding: 12px 14px; }
+    .tool-desc { color: var(--text-2); margin-bottom: 10px; white-space: pre-wrap; line-height: 1.55; }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; background: var(--bg-sidebar); }
+    td.mono { font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+
+    .sidebar-footer {
+      padding: 8px 12px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--bg-sidebar);
+    }
+    .proxy-hint { font-family: var(--mono); font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .err-box { border: 1px solid rgba(220, 38, 38, 0.35); background: var(--red-soft); color: var(--red); padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-family: var(--mono); font-size: 12px; }
+    label.chk { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; cursor: pointer; user-select: none; }
+
+    /* dsh-context inspired: Context Composition & Evolution */
+    .comp-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--bg-subtle); border: 1px solid var(--border-soft); margin-bottom: 12px; }
+    .comp-seg { height: 100%; transition: width .2s ease; }
+    .comp-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+    .comp-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 9px; border-radius: 7px; background: var(--bg-subtle); font-size: 11.5px; }
+    .comp-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .comp-dot { width: 8px; height: 8px; border-radius: 3px; flex-shrink: 0; }
+    .comp-val { font-family: var(--mono); color: var(--text-2); font-size: 11px; white-space: nowrap; }
+    .evo-wrap { overflow-x: auto; padding-bottom: 4px; }
+    .evo-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 8px; }
+    .evo-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .b-shrink { background: var(--red-soft); color: var(--red); }
+    .b-drift { background: var(--amber-soft); color: var(--amber); }
+
+    /* DeepSeek Harness Web-style Task Timeline & Replay */
+    .replay-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding: 10px 14px; margin-bottom: 14px;
+      background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); box-shadow: var(--shadow-sm);
+    }
+    .replay-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .replay-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 11px; font-size: 12px; font-weight: 550;
+      border-radius: 7px; background: var(--bg-surface); border: 1px solid var(--border);
+    }
+    .replay-btn.primary {
+      background: var(--accent); color: #fff; border-color: var(--accent);
+    }
+    .replay-btn.primary:hover { opacity: 0.92; background: var(--accent); }
+    .replay-progress { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+    .replay-layout {
+      display: grid; grid-template-columns: minmax(300px, 1fr) minmax(300px, 380px); gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1100px) {
+      .replay-layout { grid-template-columns: 1fr; }
+    }
+    .vtl { position: relative; padding-left: 36px; display: flex; flex-direction: column; gap: 10px; }
+    .vtl::before {
+      content: ""; position: absolute; left: 13px; top: 14px; bottom: 14px;
+      width: 2px; background: var(--border); border-radius: 99px;
+    }
+    .vtl-node {
+      position: relative; padding: 10px 12px;
+      background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); cursor: pointer;
+      transition: border-color .16s, background .16s, opacity .16s, box-shadow .16s, transform .16s;
+      box-shadow: var(--shadow-sm);
+    }
+    .vtl-node:hover { border-color: var(--accent); background: var(--bg-sidebar); }
+    .vtl-dot {
+      position: absolute; left: -36px; top: 10px;
+      width: 26px; height: 26px; border-radius: 8px;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; line-height: 1;
+      background: var(--bg-surface); border: 1.5px solid var(--border);
+      transition: all .18s ease;
+    }
+    /* Semantic shapes, borders & indents per stage kind */
+    .vtl-node.kind-user {
+      border-left: 4px solid var(--accent);
+      background: var(--bg-surface);
+    }
+    .vtl-node.kind-user .vtl-dot { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); border-radius: 99px; }
+    .vtl-node.kind-llm {
+      border: 1.5px solid var(--border);
+      background: var(--bg-sidebar);
+    }
+    .vtl-node.kind-llm .vtl-dot { background: var(--bg-subtle); border-color: var(--text-2); color: var(--text); }
+    .vtl-node.kind-thinking {
+      margin-left: 16px;
+      border-style: dashed; border-width: 1.5px; border-color: rgba(109, 40, 217, 0.4);
+      background: var(--purple-soft);
+    }
+    .vtl-node.kind-thinking .vtl-dot { left: -52px; background: var(--purple-soft); border-color: var(--purple); border-style: dashed; border-radius: 99px; }
+    .vtl-node.kind-tool-call {
+      margin-left: 26px;
+      border-left: 4px solid var(--amber);
+      background: var(--amber-soft);
+    }
+    .vtl-node.kind-tool-call .vtl-dot { left: -62px; background: var(--amber-soft); border-color: var(--amber); }
+    .vtl-node.kind-tool-result {
+      margin-left: 26px;
+      border-left: 4px solid var(--cyan);
+      border-style: solid; border-top-style: dashed; border-right-style: dashed; border-bottom-style: dashed;
+      background: var(--cyan-soft);
+    }
+    .vtl-node.kind-tool-result .vtl-dot { left: -62px; background: var(--cyan-soft); border-color: var(--cyan); }
+    .vtl-node.kind-answer {
+      border-left: 4px solid var(--green);
+      background: var(--green-soft);
+    }
+    .vtl-node.kind-answer .vtl-dot { background: var(--green-soft); border-color: var(--green); color: var(--green); border-radius: 99px; }
+    .vtl-node.kind-error {
+      border-left: 4px solid var(--red);
+      background: var(--red-soft);
+    }
+    .vtl-node.kind-error .vtl-dot { background: var(--red-soft); border-color: var(--red); color: var(--red); }
+
+    /* Replay states */
+    .vtl-node.visited .vtl-dot { box-shadow: inset 0 0 0 2px rgba(22, 163, 74, 0.4); }
+    .vtl-node.future { opacity: 0.45; filter: grayscale(0.25); }
+    .vtl-node.active {
+      opacity: 1; filter: none;
+      border-color: var(--accent) !important;
+      border-style: solid !important;
+      box-shadow: 0 0 0 3px rgba(77, 107, 254, 0.18), 0 4px 12px rgba(77, 107, 254, 0.1);
+      transform: translateX(3px);
+    }
+    .vtl-node.active .vtl-dot {
+      background: var(--accent) !important; border-color: var(--accent) !important; color: #fff !important;
+      box-shadow: 0 0 0 4px rgba(77, 107, 254, 0.28);
+      transform: scale(1.08);
+    }
+    .vtl-dir {
+      font-size: 10.5px; font-family: var(--mono); color: var(--muted);
+      background: var(--bg-surface); border: 1px solid var(--border);
+      padding: 0 5px; border-radius: 4px;
+    }
+    .vtl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+    .vtl-title { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; min-width: 0; }
+    .vtl-snippet { color: var(--text-2); font-size: 12px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .vtl-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+    .stage-kind {
+      display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px;
+      font-size: 10.5px; font-weight: 600; font-family: var(--mono);
+    }
+    .sk-user { background: var(--accent-soft); color: var(--accent); }
+    .sk-llm { background: var(--bg-subtle); color: var(--text-2); }
+    .sk-thinking { background: var(--purple-soft); color: var(--purple); }
+    .sk-tool-call { background: var(--amber-soft); color: var(--amber); }
+    .sk-tool-result { background: var(--cyan-soft); color: var(--cyan); }
+    .sk-answer { background: var(--green-soft); color: var(--green); }
+    .sk-error { background: var(--red-soft); color: var(--red); }
+
+    .stage-inspector {
+      position: sticky; top: 0;
+      height: calc(100vh - 148px);
+      display: flex; flex-direction: column;
+      background: var(--bg-surface); border: 1px solid var(--border);
+      border-radius: var(--radius-md); overflow: hidden; box-shadow: var(--shadow-sm);
+    }
+    .stage-inspector-hd {
+      padding: 10px 14px; background: var(--bg-sidebar); border-bottom: 1px solid var(--border-soft);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-shrink: 0;
+    }
+    .stage-inspector-bd {
+      flex: 1; min-height: 0;
+      padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 10px;
+      overflow-y: auto; overscroll-behavior: contain;
+    }
+    .io-grow {
+      flex: 1 1 0; min-height: 92px;
+      display: flex; flex-direction: column;
+    }
+    .role-box {
+      flex-shrink: 0;
+      padding: 9px 11px; border-radius: 8px;
+      background: var(--accent-soft); border: 1px solid rgba(77, 107, 254, 0.22);
+      color: var(--text); font-size: 12px; line-height: 1.5;
+    }
+    .io-section-label { flex-shrink: 0; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; }
+    .io-pre {
+      flex: 1; min-height: 0;
+      padding: 9px 11px; border-radius: 8px;
+      background: var(--bg-code); border: 1px solid var(--border-soft);
+      font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+      overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    /* Compact dsh-context micro-dashboard inside right stage inspector */
+    .micro-dash {
+      flex-shrink: 0;
+      padding-top: 10px; border-top: 1px solid var(--border-soft);
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .micro-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    .micro-kpi {
+      padding: 7px 9px; border-radius: 7px;
+      background: var(--bg-subtle); border: 1px solid var(--border-soft);
+    }
+    .micro-kpi .k { font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+    .micro-kpi .v { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); }
+    .micro-kpi .d { font-family: var(--mono); font-size: 10px; color: var(--muted); margin-left: 4px; font-weight: 500; }
+    .micro-kpi .d.up { color: var(--amber); }
+    .micro-kpi .d.down { color: var(--red); }
+    .micro-kpi .d.good { color: var(--green); }
+    .micro-bar { display: flex; height: 8px; border-radius: 5px; overflow: hidden; background: var(--bg-subtle); border: 1px solid var(--border-soft); }
+    .micro-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .micro-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 1px 6px; border-radius: 5px;
+      font-size: 10.5px; font-family: var(--mono);
+      background: var(--bg-subtle); color: var(--text-2);
+    }
+    .budget-track { height: 6px; border-radius: 99px; background: var(--bg-subtle); overflow: hidden; }
+    .budget-fill { height: 100%; border-radius: 99px; background: var(--accent); transition: width .2s ease; }
+
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  </style>
+</head>
+<body>
+  <div id="app" class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-left">
+          <span class="logo">LI</span>
+          <h1 class="hide-collapsed">LLM Inspector <span id="liveDot" class="live-dot off" title="SSE 连接状态"></span></h1>
+        </div>
+        <div class="row">
+          <button id="collapseBtn" class="icon-btn" title="折叠/展开侧边栏">◧</button>
+          <button id="restartBtn" class="icon-btn hide-collapsed" title="重启服务（重新加载 server.mjs / config.json）">↻</button>
+          <button id="clearBtn" class="icon-btn danger hide-collapsed" title="清空所有记录">🗑</button>
+        </div>
+      </div>
+      <div class="controls hide-collapsed">
+        <input id="searchInput" placeholder="搜索会话 / 任务 / 模型 / harness..." />
+        <div class="row" style="justify-content:space-between">
+          <div class="seg">
+            <button id="modeTree" class="active">树状</button>
+            <button id="modeFlat">列表</button>
+          </div>
+          <label class="chk"><input id="showNoise" type="checkbox" />非对话</label>
+          <span id="countLabel" style="color:var(--muted);font-size:11px;white-space:nowrap">0 条</span>
+        </div>
+        <select id="protoFilter">
+          <option value="">全部协议</option>
+          <option value="anthropic-messages">Anthropic /messages</option>
+          <option value="openai-chat">OpenAI /chat/completions</option>
+          <option value="openai-responses">OpenAI /responses</option>
+          <option value="models">Models</option>
+          <option value="other">Other</option>
+        </select>
+      </div>
+      <div id="list" class="list hide-collapsed"></div>
+      <div class="sidebar-footer">
+        <div id="proxyHint" class="proxy-hint hide-collapsed">加载配置中...</div>
+        <button id="themeBtn" class="icon-btn" title="切换主题：浅色 / 深色 / 跟随系统">☀</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="detailHeader" class="detail-header" style="display:none"></div>
+      <div id="tabs" class="tabs" style="display:none"></div>
+      <div id="content" class="content">
+        <div class="empty">
+          <div style="font-size:16px;color:var(--text);font-weight:600">Session → Task → Request</div>
+          <div>左侧按会话与任务层级展开执行轨迹，点击任意 <b>Request</b> 在右侧用结构化解析器查看：</div>
+          <div>System Prompt · Tools Schema · Messages · Cache 断点 · Thinking · SSE 流 · Raw JSON</div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      records: [],
+      viewMode: 'tree', // 'tree' | 'flat'
+      selection: null, // { type: 'session' | 'task' | 'request', id, sessionId, taskId }
+      selectedRecord: null,
+      tab: 'overview',
+      toolQuery: '',
+      expandedSessions: new Set(),
+      expandedTasks: new Set(),
+      autoExpandedOnce: false,
+      recordCache: new Map(), // id -> full record
+      replay: {
+        taskKey: '',
+        stages: [],
+        index: -1,
+        playing: false,
+        speed: 1,
+        timer: null,
+      },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmtMs = (n) => (n == null ? '—' : n >= 1000 ? `${(n / 1000).toFixed(2)}s` : `${n}ms`);
+    const fmtTime = (ts) => new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+    const pretty = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+    const isChatProto = (p) => p === 'anthropic-messages' || p === 'openai-chat' || p === 'openai-responses';
+
+    function statusBadge(r) {
+      if (r.inProgress) return `<span class="badge b-pend">请求中</span>`;
+      if (r.status >= 200 && r.status < 300) return `<span class="badge b-ok">${r.status}</span>`;
+      return `<span class="badge b-err">${r.status || 'ERR'}</span>`;
+    }
+
+    function protoLabel(p) {
+      return ({
+        'anthropic-messages': 'Anthropic',
+        'openai-chat': 'OpenAI Chat',
+        'openai-responses': 'Responses',
+        'models': 'Models',
+      })[p] || p;
+    }
+
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text).then(() => {
+        if (!btn) return;
+        const old = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(() => (btn.textContent = old), 1200);
+      });
+    }
+
+    function getFilteredRecords() {
+      const q = $('searchInput').value.trim().toLowerCase();
+      const proto = $('protoFilter').value;
+      const showNoise = $('showNoise').checked;
+      return state.records.filter((r) => {
+        if (!showNoise && !proto && !isChatProto(r.protocol)) return false;
+        if (proto && r.protocol !== proto) return false;
+        if (q) {
+          const hay = `${r.sessionTitle || ''} ${r.sessionId || ''} ${r.taskTitle || ''} ${r.traceId || ''} ${r.model || ''} ${r.path || ''} ${r.harness || ''} ${r.status || ''} ${(r.toolCallNames || []).join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function buildTree(records) {
+      const sessionMap = new Map();
+      // Sort chronologically inside tasks
+      const sorted = [...records].sort((a, b) => a.createdAt - b.createdAt);
+
+      for (const r of sorted) {
+        const sid = r.sessionId || `_misc_${r.harness}`;
+        if (!sessionMap.has(sid)) {
+          sessionMap.set(sid, {
+            id: sid,
+            isExplicit: Boolean(r.isExplicitSession),
+            title: r.sessionTitle || r.model || r.path || sid,
+            harness: r.harness || 'unknown',
+            projectId: r.projectId || '',
+            firstAt: r.createdAt,
+            lastAt: r.createdAt,
+            tasks: new Map(),
+            requests: [],
+            tokensIn: 0,
+            tokensOut: 0,
+            cacheRead: 0,
+            totalMs: 0,
+            errors: 0,
+            inProgress: 0,
+          });
+        }
+        const s = sessionMap.get(sid);
+        if (r.createdAt > s.lastAt) s.lastAt = r.createdAt;
+        if (r.createdAt < s.firstAt) s.firstAt = r.createdAt;
+        if (s.title === r.path && r.sessionTitle) s.title = r.sessionTitle;
+        s.requests.push(r);
+        if (r.usage) {
+          s.tokensIn += r.usage.input || 0;
+          s.tokensOut += r.usage.output || 0;
+          s.cacheRead += r.usage.cacheRead || 0;
+        }
+        s.totalMs += r.totalMs || 0;
+        if (r.inProgress) s.inProgress++;
+        else if (!(r.status >= 200 && r.status < 300)) s.errors++;
+
+        const tid = r.taskId || `task_${r.id}`;
+        if (!s.tasks.has(tid)) {
+          s.tasks.set(tid, {
+            id: tid,
+            sessionId: sid,
+            traceId: r.traceId || '',
+            title: r.taskTitle || r.sessionTitle || 'Task',
+            firstAt: r.createdAt,
+            lastAt: r.createdAt,
+            requests: [],
+            tokensIn: 0,
+            tokensOut: 0,
+            cacheRead: 0,
+            totalMs: 0,
+            errors: 0,
+            inProgress: 0,
+          });
+        }
+        const t = s.tasks.get(tid);
+        if (r.createdAt > t.lastAt) t.lastAt = r.createdAt;
+        if (r.createdAt < t.firstAt) t.firstAt = r.createdAt;
+        t.requests.push(r);
+        if (r.usage) {
+          t.tokensIn += r.usage.input || 0;
+          t.tokensOut += r.usage.output || 0;
+          t.cacheRead += r.usage.cacheRead || 0;
+        }
+        t.totalMs += r.totalMs || 0;
+        if (r.inProgress) t.inProgress++;
+        else if (!(r.status >= 200 && r.status < 300)) t.errors++;
+      }
+
+      const sessions = [...sessionMap.values()].sort((a, b) => b.lastAt - a.lastAt);
+      for (const s of sessions) {
+        s.taskList = [...s.tasks.values()].sort((a, b) => b.lastAt - a.lastAt);
+      }
+      return sessions;
+    }
+
+    function aggStatusBadge(obj) {
+      if (obj.inProgress > 0) return `<span class="badge b-pend">${obj.inProgress} 进行中</span>`;
+      if (obj.errors > 0) return `<span class="badge b-err">${obj.errors} 错误</span>`;
+      return `<span class="badge b-ok">OK</span>`;
+    }
+
+    function renderSidebar() {
+      const filtered = getFilteredRecords();
+      $('countLabel').textContent = `${filtered.length} 条`;
+      if (!filtered.length) {
+        $('list').innerHTML = `<div style="color:var(--muted);padding:20px;text-align:center;">暂无匹配请求（可勾选「非对话」查看探测请求）</div>`;
+        return;
+      }
+
+      if (state.viewMode === 'flat') {
+        const desc = [...filtered].sort((a, b) => b.createdAt - a.createdAt);
+        $('list').innerHTML = desc.map((r) => renderReqItem(r, null)).join('');
+        bindReqClicks();
+        return;
+      }
+
+      const sessions = buildTree(filtered);
+      if (!state.autoExpandedOnce && sessions.length) {
+        state.expandedSessions.add(sessions[0].id);
+        if (sessions[0].taskList.length) state.expandedTasks.add(`${sessions[0].id}::${sessions[0].taskList[0].id}`);
+        state.autoExpandedOnce = true;
+      }
+
+      $('list').innerHTML = sessions.map((s) => {
+        const sOpen = state.expandedSessions.has(s.id);
+        const sSelected = state.selection?.type === 'session' && state.selection.id === s.id;
+        const sidShort = s.id.length > 22 ? `${s.id.slice(0, 14)}…${s.id.slice(-5)}` : s.id;
+        return `
+          <div class="node-session ${sSelected ? 'selected' : ''}">
+            <div class="tree-row" data-session-toggle="${esc(s.id)}">
+              <span class="chev">${sOpen ? '▾' : '▸'}</span>
+              <div class="tree-body">
+                <div class="tree-title-row">
+                  <div class="tree-title" title="${esc(s.title)}">${esc(s.title)}</div>
+                  ${aggStatusBadge(s)}
+                </div>
+                <div class="tree-sub">
+                  <span class="badge b-harness">${esc(s.harness)}</span>
+                  <span class="badge b-dim">${s.taskList.length} 任务 · ${s.requests.length} 请求</span>
+                  ${s.tokensIn || s.tokensOut ? `<span>${s.tokensIn}/${s.tokensOut} tok</span>` : ''}
+                  <span>${fmtTime(s.lastAt)}</span>
+                </div>
+                <div class="tree-sub" style="font-family:var(--mono);font-size:10.5px">${esc(sidShort)}</div>
+              </div>
+            </div>
+            ${sOpen ? `
+              <div class="tree-children">
+                ${s.taskList.map((t, ti) => {
+                  const tKey = `${s.id}::${t.id}`;
+                  const tOpen = state.expandedTasks.has(tKey);
+                  const tSelected = state.selection?.type === 'task' && state.selection.id === t.id && state.selection.sessionId === s.id;
+                  const traceShort = t.traceId ? `trace:${t.traceId.slice(0, 8)}` : `task#${s.taskList.length - ti}`;
+                  return `
+                    <div class="node-task ${tSelected ? 'selected' : ''}">
+                      <div class="tree-row" data-task-toggle="${esc(tKey)}" data-sid="${esc(s.id)}" data-tid="${esc(t.id)}">
+                        <span class="chev">${tOpen ? '▾' : '▸'}</span>
+                        <div class="tree-body">
+                          <div class="tree-title-row">
+                            <div class="tree-title" title="${esc(t.title)}">${esc(t.title)}</div>
+                            ${aggStatusBadge(t)}
+                          </div>
+                          <div class="tree-sub">
+                            <span class="badge b-dim">${esc(traceShort)}</span>
+                            <span>${t.requests.length} 请求</span>
+                            <span>${fmtMs(t.totalMs)}</span>
+                            ${t.cacheRead ? `<span class="badge b-cache">c:${t.cacheRead}</span>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      ${tOpen ? `
+                        <div class="task-children">
+                          ${t.requests.map((r, ri) => renderReqItem(r, ri + 1)).join('')}
+                        </div>
+                      ` : ''}
+                    </div>`;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>`;
+      }).join('');
+
+      $('list').querySelectorAll('[data-session-toggle]').forEach((el) => {
+        el.onclick = () => {
+          const sid = el.dataset.sessionToggle;
+          if (state.expandedSessions.has(sid)) state.expandedSessions.delete(sid);
+          else state.expandedSessions.add(sid);
+          state.selection = { type: 'session', id: sid, sessionId: sid };
+          renderSidebar();
+          renderSessionView(sid);
+        };
+      });
+
+      $('list').querySelectorAll('[data-task-toggle]').forEach((el) => {
+        el.onclick = () => {
+          const key = el.dataset.taskToggle;
+          const sid = el.dataset.sid;
+          const tid = el.dataset.tid;
+          if (state.expandedTasks.has(key)) state.expandedTasks.delete(key);
+          else state.expandedTasks.add(key);
+          state.selection = { type: 'task', id: tid, sessionId: sid, taskId: tid };
+          renderSidebar();
+          renderTaskView(sid, tid);
+        };
+      });
+
+      bindReqClicks();
+    }
+
+    function renderReqItem(r, stepNum) {
+      const cls = r.inProgress ? 'pend' : !(r.status >= 200 && r.status < 300) ? 'err' : '';
+      const active = state.selection?.type === 'request' && state.selection.id === r.id ? 'active' : '';
+      const u = r.usage;
+      const toolsOut = (r.toolCallNames || []).length ? `<span class="badge b-tool">→ ${esc(r.toolCallNames.slice(0, 2).join(', '))}${r.toolCallNames.length > 2 ? '…' : ''}</span>` : '';
+      return `
+        <div class="node-req ${cls} ${active}" data-req-id="${esc(r.id)}">
+          <div class="tree-title-row">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+              ${stepNum != null ? `<span class="req-step">#${stepNum}</span>` : ''}
+              <span class="tree-title" style="font-size:12px">${esc(r.model || r.path)}</span>
+            </div>
+            ${statusBadge(r)}
+          </div>
+          <div class="tree-sub">
+            <span>${fmtTime(r.createdAt)}</span>
+            <span>${fmtMs(r.ttftMs)} / ${fmtMs(r.totalMs)}</span>
+            ${r.messageCount ? `<span>msgs:${r.messageCount}</span>` : ''}
+            ${r.toolCount ? `<span>tools:${r.toolCount}</span>` : ''}
+            ${r.cacheBreakpoints ? `<span class="badge b-cache">cb:${r.cacheBreakpoints}</span>` : ''}
+            ${u ? `<span>${u.input}/${u.output}</span>` : ''}
+            ${toolsOut}
+          </div>
+        </div>`;
+    }
+
+    function bindReqClicks() {
+      $('list').querySelectorAll('[data-req-id]').forEach((el) => {
+        el.onclick = () => selectRequest(el.dataset.reqId);
+      });
+    }
+
+    // dsh-context inspired: Context Composition & Evolution helpers
+    const COMP_SEGS = [
+      ['system', 'System', '#4d6bfe'],
+      ['tools', 'Tools', '#f59e0b'],
+      ['user', 'User', '#10b981'],
+      ['assistant', 'Assistant', '#6366f1'],
+      ['thinking', 'Thinking', '#8b5cf6'],
+      ['toolCalls', 'Tool Calls', '#ec4899'],
+      ['toolResults', 'Tool Results', '#06b6d4'],
+    ];
+
+    function fmtTok(n) {
+      if (!n) return '0';
+      return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+    }
+
+    function renderCompositionCard(comp, title = '上下文组成 (Context Composition · 估算 Tokens)') {
+      if (!comp || !comp.total) return '';
+      const total = comp.total;
+      return `
+        <div class="card">
+          <div class="card-hd">
+            <span>${esc(title)}</span>
+            <code style="color:var(--muted)">≈ ${fmtTok(total)} tokens</code>
+          </div>
+          <div class="card-bd">
+            <div class="comp-bar">
+              ${COMP_SEGS.map(([k, label, color]) => {
+                const v = comp[k] || 0;
+                if (!v) return '';
+                const pct = ((v / total) * 100).toFixed(2);
+                return `<div class="comp-seg" style="width:${pct}%;background:${color}" title="${label}: ≈${v} tok (${pct}%)"></div>`;
+              }).join('')}
+            </div>
+            <div class="comp-legend">
+              ${COMP_SEGS.map(([k, label, color]) => {
+                const v = comp[k] || 0;
+                const pct = total ? ((v / total) * 100).toFixed(1) : '0.0';
+                return `
+                  <div class="comp-item" style="${v ? '' : 'opacity:0.45'}">
+                    <div class="comp-left"><span class="comp-dot" style="background:${color}"></span><span>${label}</span></div>
+                    <span class="comp-val">${fmtTok(v)} · ${pct}%</span>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function computeEvolutionBadges(prev, cur) {
+      if (!prev) return '';
+      const badges = [];
+      if (prev.systemHash && cur.systemHash && prev.systemHash !== cur.systemHash) {
+        badges.push(`<span class="badge b-drift">Sys 变化</span>`);
+      }
+      if (prev.toolsHash && cur.toolsHash && prev.toolsHash !== cur.toolsHash) {
+        badges.push(`<span class="badge b-drift">Tools 变化</span>`);
+      }
+      const pTot = prev.composition?.total || 0;
+      const cTot = cur.composition?.total || 0;
+      if (pTot > 0 && cTot > 0) {
+        const diff = cTot - pTot;
+        if (diff < -Math.max(200, pTot * 0.12) || cur.messageCount < prev.messageCount) {
+          badges.push(`<span class="badge b-shrink">压缩/剪枝 ${fmtTok(diff)}</span>`);
+        } else if (diff > 0) {
+          badges.push(`<span class="badge b-dim">+${fmtTok(diff)} tok</span>`);
+        }
+      }
+      const dMsg = (cur.messageCount || 0) - (prev.messageCount || 0);
+      if (dMsg > 0) badges.push(`<span class="badge b-dim">+${dMsg} msg</span>`);
+      return badges.join(' ');
+    }
+
+    function renderEvolutionCard(requests) {
+      const chatReqs = (requests || []).filter((r) => (r.composition?.total || 0) > 0);
+      if (!chatReqs.length) return '';
+      const maxTok = Math.max(...chatReqs.map((r) => r.composition.total), 1);
+      const barW = 28;
+      const gap = 14;
+      const padL = 46;
+      const padT = 16;
+      const chartH = 132;
+      const svgW = Math.max(360, padL + chatReqs.length * (barW + gap) + 20);
+      const svgH = padT + chartH + 28;
+
+      const bars = chatReqs.map((r, i) => {
+        const x = padL + i * (barW + gap);
+        let yCursor = padT + chartH;
+        const segRects = COMP_SEGS.map(([k, label, color]) => {
+          const v = r.composition[k] || 0;
+          if (!v) return '';
+          const h = Math.max(1, (v / maxTok) * chartH);
+          yCursor -= h;
+          return `<rect x="${x}" y="${yCursor.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" fill="${color}" rx="2"><title>#${i + 1} ${label}: ≈${v} tok</title></rect>`;
+        }).join('');
+        const prev = i > 0 ? chatReqs[i - 1] : null;
+        const shrunk = prev && (r.composition.total < prev.composition.total * 0.88 || r.messageCount < prev.messageCount);
+        const labelColor = shrunk ? 'var(--red)' : 'var(--muted)';
+        return `<g style="cursor:pointer" data-open-req="${esc(r.id)}">${segRects}<text x="${x + barW / 2}" y="${padT + chartH + 16}" text-anchor="middle" fill="${labelColor}" font-size="10.5" font-family="var(--mono)">#${i + 1}${shrunk ? '↓' : ''}</text></g>`;
+      }).join('');
+
+      const gridLines = [0, 0.5, 1].map((frac) => {
+        const y = padT + chartH * (1 - frac);
+        const val = fmtTok(Math.round(maxTok * frac));
+        return `<line x1="${padL - 6}" y1="${y}" x2="${svgW - 10}" y2="${y}" stroke="var(--border)" stroke-dasharray="3,3"/><text x="${padL - 10}" y="${y + 4}" text-anchor="end" fill="var(--muted)" font-size="10" font-family="var(--mono)">${val}</text>`;
+      }).join('');
+
+      return `
+        <div class="card">
+          <div class="card-hd">
+            <span>上下文演进 (Context Evolution · 点击柱子跳到该请求)</span>
+            <code style="color:var(--muted)">峰值 ≈ ${fmtTok(maxTok)} tokens</code>
+          </div>
+          <div class="card-bd">
+            <div class="evo-wrap">
+              <svg width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}" style="display:block">
+                ${gridLines}
+                ${bars}
+              </svg>
+            </div>
+            <div class="evo-legend">
+              ${COMP_SEGS.map(([, label, color]) => `<span><i class="comp-dot" style="background:${color};display:inline-block"></i>${label}</span>`).join('')}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderSessionView(sid) {
+      const sessions = buildTree(getFilteredRecords());
+      const s = sessions.find((x) => x.id === sid);
+      if (!s) return;
+      $('detailHeader').style.display = 'flex';
+      $('tabs').style.display = 'none';
+      $('detailHeader').innerHTML = `
+        <div class="detail-title">
+          <span class="badge b-harness">SESSION</span>
+          <strong>${esc(s.title)}</strong>
+          <code>${esc(s.id)}</code>
+        </div>
+        ${aggStatusBadge(s)}
+      `;
+      const hitRate = s.tokensIn + s.cacheRead > 0 ? `${Math.round((s.cacheRead / (s.tokensIn + s.cacheRead)) * 100)}%` : '—';
+      $('content').innerHTML = `
+        <div class="grid">
+          <div class="stat"><div class="label">Harness</div><div class="value">${esc(s.harness)}</div></div>
+          <div class="stat"><div class="label">任务数 / 请求数</div><div class="value">${s.taskList.length} / ${s.requests.length}</div></div>
+          <div class="stat"><div class="label">输入 / 输出 Tokens</div><div class="value">${s.tokensIn} / ${s.tokensOut}</div></div>
+          <div class="stat"><div class="label">Cache Read (命中率)</div><div class="value">${s.cacheRead} (${hitRate})</div></div>
+          <div class="stat"><div class="label">累计耗时</div><div class="value">${fmtMs(s.totalMs)}</div></div>
+          <div class="stat"><div class="label">Project</div><div class="value" style="font-size:12px">${esc(s.projectId ? s.projectId.slice(0, 10) : '—')}</div></div>
+        </div>
+        ${renderEvolutionCard(s.requests)}
+        <div class="card">
+          <div class="card-hd"><span>任务列表 (Task)</span></div>
+          <div class="card-bd timeline">
+            ${s.taskList.map((t, i) => `
+              <div class="tl-item" data-open-task-sid="${esc(s.id)}" data-open-task-tid="${esc(t.id)}">
+                <div class="tl-idx">T${s.taskList.length - i}</div>
+                <div style="min-width:0">
+                  <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.title)}</div>
+                  <div class="tree-sub" style="margin-top:2px">
+                    ${t.traceId ? `<code>trace:${esc(t.traceId.slice(0, 12))}</code>` : ''}
+                    <span>${t.requests.length} 请求</span>
+                    <span>${t.tokensIn}/${t.tokensOut} tok</span>
+                    <span>${fmtMs(t.totalMs)}</span>
+                  </div>
+                </div>
+                ${aggStatusBadge(t)}
+              </div>`).join('')}
+          </div>
+        </div>
+      `;
+      $('content').querySelectorAll('[data-open-req]').forEach((el) => {
+        el.onclick = () => selectRequest(el.dataset.openReq);
+      });
+      $('content').querySelectorAll('[data-open-task-tid]').forEach((el) => {
+        el.onclick = () => {
+          const sid2 = el.dataset.openTaskSid;
+          const tid2 = el.dataset.openTaskTid;
+          state.expandedTasks.add(`${sid2}::${tid2}`);
+          state.selection = { type: 'task', id: tid2, sessionId: sid2, taskId: tid2 };
+          renderSidebar();
+          renderTaskView(sid2, tid2);
+        };
+      });
+    }
+
+    // ─── Task Timeline & Replay (DeepSeek Harness Web style) ──────────────────
+    function stopReplay() {
+      if (state.replay.timer) {
+        clearInterval(state.replay.timer);
+        state.replay.timer = null;
+      }
+      state.replay.playing = false;
+    }
+
+    async function fetchFullRecord(id) {
+      if (state.recordCache.has(id)) {
+        const cached = state.recordCache.get(id);
+        if (!cached.inProgress) return cached;
+      }
+      const res = await fetch(`/_inspector/api/records/${encodeURIComponent(id)}`);
+      if (!res.ok) return null;
+      const rec = await res.json();
+      state.recordCache.set(id, rec);
+      return rec;
+    }
+
+    function extractToolResultText(rec, toolCallId) {
+      if (!rec || !toolCallId) return null;
+      for (const m of rec.parsedRequest?.messages || []) {
+        if (m.role === 'tool' && m.tool_call_id === toolCallId) {
+          return typeof m.content === 'string' ? m.content : pretty(m.content);
+        }
+        if (Array.isArray(m.content)) {
+          for (const blk of m.content) {
+            if ((blk.type === 'tool_result' || blk.type === 'function_call_output') && (blk.tool_use_id === toolCallId || blk.call_id === toolCallId)) {
+              const c = blk.content ?? blk.output ?? '';
+              return typeof c === 'string' ? c : pretty(c);
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    function extractLastUserText(rec) {
+      const msgs = rec?.parsedRequest?.messages || [];
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const m = msgs[i];
+        if (m.role !== 'user') continue;
+        if (typeof m.content === 'string' && m.content.trim()) return m.content.trim();
+        if (Array.isArray(m.content)) {
+          const texts = m.content.filter((b) => (b.type === 'text' || b.type === 'input_text') && b.text).map((b) => b.text);
+          if (texts.length) return texts.join('\n').trim();
+        }
+      }
+      return '';
+    }
+
+    function buildTaskStages(summaries, fullMap) {
+      const stages = [];
+      const peakTok = Math.max(...summaries.map((x) => x.composition?.total || 0), 1);
+      for (let i = 0; i < summaries.length; i++) {
+        const sum = summaries[i];
+        const prevSum = i > 0 ? summaries[i - 1] : null;
+        const rec = fullMap.get(sum.id) || {};
+        const nextRec = i + 1 < summaries.length ? fullMap.get(summaries[i + 1].id) : null;
+        const resp = rec.parsedResponse || {};
+        const pr = rec.parsedRequest || {};
+        const ctxSnap = { sum, prevSum, peakTok, stepIndex: i + 1 };
+
+        // 1) Initial or new user prompt
+        if (i === 0) {
+          const uText = extractLastUserText(rec) || sum.taskTitle || sum.sessionTitle || '';
+          if (uText) {
+            stages.push({
+              reqId: sum.id,
+              kind: 'user',
+              kindLabel: 'USER',
+              kindClass: 'sk-user',
+              title: '任务输入 (User Prompt)',
+              snippet: uText,
+              role: '本阶段是整个任务循环的起点：用户提出目标，harness 会把它与 System Prompt、工具定义和历史消息一起组装后发给模型。',
+              input: uText,
+              output: `已注入上下文：${sum.messageCount} 条消息 · ${sum.toolCount} 个工具 · ${sum.cacheBreakpoints} 个 cache_control 断点`,
+              meta: [fmtTime(sum.createdAt), `msgs:${sum.messageCount}`, `tools:${sum.toolCount}`],
+              ctxSnap,
+            });
+          }
+        }
+
+        // 2) LLM Request Call
+        const comp = sum.composition || {};
+        stages.push({
+          reqId: sum.id,
+          kind: 'llm',
+          kindLabel: `LLM #${i + 1}`,
+          kindClass: sum.error ? 'sk-error' : 'sk-llm',
+          title: `调用 ${sum.model || sum.path}`,
+          snippet: `发送 ${sum.messageCount} 条消息与 ${sum.toolCount} 个工具 schema，估算上下文 ≈${fmtTok(comp.total || 0)} tok`,
+          role: i === 0
+            ? 'Harness 发起首轮 LLM API 请求，将完整指令、工具 Schema 与缓存断点发送给模型，等待模型决定是直接回答还是调用工具。'
+            : 'Harness 把上一轮工具执行结果追加进 Messages 后再次调用模型，推动 Agent ReAct 循环继续前进。',
+          input: pretty({
+            model: sum.model,
+            protocol: sum.protocol,
+            stream: sum.stream,
+            messages: sum.messageCount,
+            tools: sum.toolCount,
+            cacheBreakpoints: sum.cacheBreakpoints,
+            params: pr.params || {},
+            estimatedTokens: comp,
+          }),
+          output: sum.error
+            ? `请求错误: ${sum.error}`
+            : pretty({
+                status: sum.status,
+                ttftMs: sum.ttftMs,
+                totalMs: sum.totalMs,
+                stopReason: resp.stopReason || sum.stopReason,
+                usage: sum.usage,
+                toolCalls: (resp.toolCalls || []).map((t) => t.name),
+                hasThinking: Boolean(resp.thinking),
+                hasText: Boolean(resp.text),
+              }),
+          meta: [`TTFT ${fmtMs(sum.ttftMs)}`, `总计 ${fmtMs(sum.totalMs)}`, sum.usage ? `${sum.usage.input}/${sum.usage.output} tok` : ''],
+          evoBadges: computeEvolutionBadges(prevSum, sum),
+          ctxSnap,
+        });
+
+        // 3) Thinking
+        if (resp.thinking) {
+          stages.push({
+            reqId: sum.id,
+            kind: 'thinking',
+            kindLabel: 'THINK',
+            kindClass: 'sk-thinking',
+            title: `模型思考 (#${i + 1})`,
+            snippet: resp.thinking,
+            role: '模型在输出可见回复或工具指令前进行内部推理，分析当前目录/上下文状态、拆解步骤并决定下一步动作。',
+            input: `来自 LLM #${i + 1} 的推理上下文（≈${fmtTok(comp.total || 0)} tok）`,
+            output: resp.thinking,
+            meta: [`${resp.thinking.length} chars`],
+            ctxSnap,
+          });
+        }
+
+        // 4) Tool Calls & matched Tool Results
+        for (const tc of resp.toolCalls || []) {
+          stages.push({
+            reqId: sum.id,
+            kind: 'tool-call',
+            kindLabel: 'TOOL',
+            kindClass: 'sk-tool-call',
+            title: `调用工具：${tc.name}`,
+            snippet: pretty(tc.input),
+            role: `模型决定调用外部工具 \`${tc.name}\` 来获取信息或执行操作；harness 会解析参数、校验权限并在本地运行该工具。`,
+            input: pretty(tc.input),
+            output: `tool_use_id: ${tc.id || '—'}\n等待本地 harness 执行并返回 tool_result…`,
+            meta: [tc.id ? tc.id.slice(0, 14) : ''],
+            ctxSnap,
+          });
+
+          const toolRes = extractToolResultText(nextRec, tc.id);
+          if (toolRes !== null) {
+            const nextSum = summaries[i + 1];
+            stages.push({
+              reqId: nextSum.id,
+              kind: 'tool-result',
+              kindLabel: 'RESULT',
+              kindClass: 'sk-tool-result',
+              title: `工具返回：${tc.name}`,
+              snippet: toolRes,
+              role: `Harness 将工具 \`${tc.name}\` 的真实执行结果打包为 tool_result 注入下一轮 Messages，作为模型继续决策的客观依据。`,
+              input: `${tc.name}(${pretty(tc.input).slice(0, 300)})`,
+              output: toolRes,
+              meta: [`${toolRes.length} chars`, `注入 #${i + 2}`],
+              ctxSnap: { sum: nextSum, prevSum: sum, peakTok, stepIndex: i + 2 },
+            });
+          }
+        }
+
+        // 5) Assistant Text / Final Answer
+        if (resp.text) {
+          const isFinal = resp.stopReason === 'end_turn' || resp.stopReason === 'stop' || !(resp.toolCalls || []).length;
+          stages.push({
+            reqId: sum.id,
+            kind: isFinal ? 'answer' : 'llm',
+            kindLabel: isFinal ? 'ANSWER' : 'REPLY',
+            kindClass: isFinal ? 'sk-answer' : 'sk-llm',
+            title: isFinal ? '最终回复 (Assistant Output)' : `中间回复 (#${i + 1})`,
+            snippet: resp.text,
+            role: isFinal
+              ? '模型不再请求工具，任务循环收敛并向用户输出最终回答。'
+              : '模型在发起工具调用的同时附带了给用户的阶段性说明文本。',
+            input: `LLM #${i + 1} 输出（stop_reason: ${resp.stopReason || '—'}）`,
+            output: resp.text,
+            meta: [`${resp.text.length} chars`, resp.stopReason || ''],
+            ctxSnap,
+          });
+        }
+      }
+      return stages;
+    }
+
+    function renderMicroContextDash(ctxSnap) {
+      if (!ctxSnap || !ctxSnap.sum) return '';
+      const { sum, prevSum, peakTok } = ctxSnap;
+      const comp = sum.composition || {};
+      const total = comp.total || 0;
+      const prevTotal = prevSum?.composition?.total || 0;
+      const dTok = prevSum ? total - prevTotal : 0;
+      const dTokHtml = prevSum
+        ? (dTok < 0 ? `<span class="d down">${fmtTok(dTok)}</span>` : dTok > 0 ? `<span class="d up">+${fmtTok(dTok)}</span>` : `<span class="d">±0</span>`)
+        : '';
+      const dMsg = prevSum ? (sum.messageCount || 0) - (prevSum.messageCount || 0) : 0;
+      const dMsgHtml = prevSum && dMsg !== 0
+        ? `<span class="d ${dMsg < 0 ? 'down' : 'up'}">${dMsg > 0 ? `+${dMsg}` : dMsg}</span>`
+        : '';
+
+      const u = sum.usage || {};
+      const cacheDenom = (u.input || 0) + (u.cacheRead || 0);
+      const hitPct = cacheDenom > 0 ? `${Math.round(((u.cacheRead || 0) / cacheDenom) * 100)}%` : '—';
+      const driftBadges = computeEvolutionBadges(prevSum, sum);
+      const pctOfPeak = peakTok > 0 ? Math.min(100, Math.round((total / peakTok) * 100)) : 0;
+
+      const topSegs = COMP_SEGS
+        .map(([k, label, color]) => ({ k, label, color, v: comp[k] || 0 }))
+        .filter((x) => x.v > 0)
+        .sort((a, b) => b.v - a.v)
+        .slice(0, 4);
+
+      return `
+        <div class="micro-dash">
+          <div class="io-section-label">
+            <span>上下文洞察 (dsh-context)</span>
+            <span style="font-family:var(--mono)">${pctOfPeak}% 峰值</span>
+          </div>
+          <div class="budget-track" title="本步上下文占当前任务峰值的比例：${pctOfPeak}%">
+            <div class="budget-fill" style="width:${pctOfPeak}%"></div>
+          </div>
+          <div class="micro-grid">
+            <div class="micro-kpi">
+              <div class="k">估算总上下文</div>
+              <div class="v">${fmtTok(total)}${dTokHtml}</div>
+            </div>
+            <div class="micro-kpi">
+              <div class="k">消息 / 工具数</div>
+              <div class="v">${sum.messageCount || 0} / ${sum.toolCount || 0}${dMsgHtml}</div>
+            </div>
+            <div class="micro-kpi">
+              <div class="k">Cache 命中率</div>
+              <div class="v">${hitPct}<span class="d">cb:${sum.cacheBreakpoints || 0}</span></div>
+            </div>
+            <div class="micro-kpi">
+              <div class="k">延迟 TTFT / 总计</div>
+              <div class="v">${fmtMs(sum.ttftMs)} / ${fmtMs(sum.totalMs)}</div>
+            </div>
+          </div>
+          ${total > 0 ? `
+            <div class="micro-bar">
+              ${COMP_SEGS.map(([k, label, color]) => {
+                const v = comp[k] || 0;
+                if (!v) return '';
+                const pct = ((v / total) * 100).toFixed(2);
+                return `<div class="comp-seg" style="width:${pct}%;background:${color}" title="${label}: ≈${v} tok (${pct}%)"></div>`;
+              }).join('')}
+            </div>
+            <div class="micro-chips">
+              ${topSegs.map((s) => `<span class="micro-chip"><i class="comp-dot" style="background:${s.color};display:inline-block"></i>${s.label} ${Math.round((s.v / total) * 100)}%</span>`).join('')}
+            </div>
+          ` : ''}
+          ${driftBadges ? `<div style="display:flex;flex-wrap:wrap;gap:5px">${driftBadges}</div>` : ''}
+        </div>
+      `;
+    }
+
+    function updateReplayView() {
+      const stages = state.replay.stages;
+      const idx = state.replay.index;
+      const prog = $('replayProgress');
+      if (prog) {
+        prog.textContent = stages.length
+          ? (idx >= 0 ? `阶段 ${idx + 1} / ${stages.length}` : `共 ${stages.length} 个阶段 · 点击复现开始`)
+          : '0 个阶段';
+      }
+      const playBtn = $('replayPlayBtn');
+      if (playBtn) playBtn.innerHTML = state.replay.playing ? '⏸ 暂停' : '▶ 复现';
+
+      document.querySelectorAll('.vtl-node').forEach((el) => {
+        const i = Number(el.dataset.stageIdx);
+        el.classList.remove('active', 'visited', 'future');
+        if (idx < 0) return;
+        if (i === idx) {
+          el.classList.add('active');
+          if (state.replay.playing) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } else if (i < idx) {
+          el.classList.add('visited');
+        } else {
+          el.classList.add('future');
+        }
+      });
+
+      const panel = $('stageInspector');
+      if (!panel) return;
+      const activeIdx = idx >= 0 ? idx : 0;
+      const st = stages[activeIdx];
+      if (!st) {
+        panel.innerHTML = `<div class="stage-inspector-bd" style="color:var(--muted)">暂无可复现的任务阶段</div>`;
+        return;
+      }
+      panel.innerHTML = `
+        <div class="stage-inspector-hd">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0">
+            <span class="stage-kind ${st.kindClass}">${esc(st.kindLabel)}</span>
+            <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(st.title)}</strong>
+          </div>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">${activeIdx + 1}/${stages.length}</span>
+        </div>
+        <div class="stage-inspector-bd">
+          <div>
+            <div class="io-section-label"><span>本阶段作用</span></div>
+            <div class="role-box">${esc(st.role)}</div>
+          </div>
+          <div class="io-grow">
+            <div class="io-section-label"><span>输入 (Input)</span><button class="copy-btn" data-copy="${esc(st.input)}">复制</button></div>
+            <div class="io-pre">${esc(st.input)}</div>
+          </div>
+          <div class="io-grow">
+            <div class="io-section-label"><span>输出 (Output)</span><button class="copy-btn" data-copy="${esc(st.output)}">复制</button></div>
+            <div class="io-pre">${esc(st.output)}</div>
+          </div>
+          ${renderMicroContextDash(st.ctxSnap)}
+          <button class="replay-btn" style="width:100%;justify-content:center;flex-shrink:0" data-open-req="${esc(st.reqId)}">查看该步完整请求解析 (System / Tools / Raw) →</button>
+        </div>
+      `;
+      panel.querySelectorAll('[data-copy]').forEach((btn) => {
+        btn.onclick = () => copyText(btn.getAttribute('data-copy'), btn);
+      });
+      panel.querySelectorAll('[data-open-req]').forEach((el) => {
+        el.onclick = () => { stopReplay(); selectRequest(el.dataset.openReq); };
+      });
+    }
+
+    function startReplayPlay() {
+      if (!state.replay.stages.length) return;
+      if (state.replay.playing) {
+        stopReplay();
+        updateReplayView();
+        return;
+      }
+      if (state.replay.index >= state.replay.stages.length - 1 || state.replay.index < 0) {
+        state.replay.index = 0;
+      }
+      state.replay.playing = true;
+      updateReplayView();
+      const stepMs = Math.round(1600 / state.replay.speed);
+      state.replay.timer = setInterval(() => {
+        if (state.replay.index < state.replay.stages.length - 1) {
+          state.replay.index++;
+          updateReplayView();
+        } else {
+          stopReplay();
+          updateReplayView();
+        }
+      }, stepMs);
+    }
+
+    async function renderTaskView(sid, tid) {
+      const sessions = buildTree(getFilteredRecords());
+      const s = sessions.find((x) => x.id === sid);
+      const t = s?.taskList.find((x) => x.id === tid);
+      if (!t) return;
+      const taskKey = `${sid}::${tid}`;
+      if (state.replay.taskKey !== taskKey) {
+        stopReplay();
+        state.replay.taskKey = taskKey;
+        state.replay.index = 0;
+      }
+
+      $('detailHeader').style.display = 'flex';
+      $('tabs').style.display = 'none';
+      $('detailHeader').innerHTML = `
+        <div class="detail-title">
+          <span class="badge b-harness">TASK</span>
+          <strong>${esc(t.title)}</strong>
+          ${t.traceId ? `<code>trace:${esc(t.traceId)}</code>` : ''}
+        </div>
+        ${aggStatusBadge(t)}
+      `;
+      $('content').innerHTML = `
+        <div class="grid">
+          <div class="stat"><div class="label">请求步数</div><div class="value">${t.requests.length}</div></div>
+          <div class="stat"><div class="label">输入 / 输出 Tokens</div><div class="value">${t.tokensIn} / ${t.tokensOut}</div></div>
+          <div class="stat"><div class="label">Cache Read</div><div class="value">${t.cacheRead}</div></div>
+          <div class="stat"><div class="label">累计耗时</div><div class="value">${fmtMs(t.totalMs)}</div></div>
+        </div>
+        <div class="replay-bar">
+          <div class="replay-controls">
+            <button id="replayPlayBtn" class="replay-btn primary">▶ 复现</button>
+            <button id="replayPrevBtn" class="replay-btn">⏮ 上一步</button>
+            <button id="replayNextBtn" class="replay-btn">⏭ 下一步</button>
+            <button id="replayResetBtn" class="replay-btn">重置</button>
+            <select id="replaySpeed" style="padding:4px 7px;font-size:12px">
+              <option value="0.5">0.5x</option>
+              <option value="1" selected>1x</option>
+              <option value="2">2x</option>
+            </select>
+          </div>
+          <span id="replayProgress" class="replay-progress">正在加载任务阶段…</span>
+        </div>
+        <div class="replay-layout">
+          <div id="vtlContainer" class="vtl"></div>
+          <aside id="stageInspector" class="stage-inspector"></aside>
+        </div>
+        <div style="margin-top:16px">
+          ${renderEvolutionCard(t.requests)}
+        </div>
+      `;
+
+      // Load full records for rich timeline (thinking, tool args & matched results)
+      const fullEntries = await Promise.all(t.requests.map(async (r) => [r.id, await fetchFullRecord(r.id)]));
+      const fullMap = new Map(fullEntries.filter(([, v]) => v));
+      // Guard against rapid switching
+      if (state.replay.taskKey !== taskKey || !$('vtlContainer')) return;
+
+      const stages = buildTaskStages(t.requests, fullMap);
+      state.replay.stages = stages;
+      if (state.replay.index >= stages.length) state.replay.index = Math.max(0, stages.length - 1);
+
+      const STAGE_STYLE = {
+        user: { icon: '👤', dir: '输入' },
+        llm: { icon: '✦', dir: '主干' },
+        thinking: { icon: '💭', dir: '内部' },
+        'tool-call': { icon: '⚙', dir: '调用 →' },
+        'tool-result': { icon: '↩', dir: '← 返回' },
+        answer: { icon: '✓', dir: '输出' },
+        error: { icon: '!', dir: '错误' },
+      };
+
+      $('vtlContainer').innerHTML = stages.map((st, i) => {
+        const visualKind = st.kindClass === 'sk-error' ? 'error' : st.kind;
+        const ss = STAGE_STYLE[visualKind] || { icon: '•', dir: '' };
+        return `
+        <div class="vtl-node kind-${esc(visualKind)}" data-stage-idx="${i}">
+          <span class="vtl-dot" title="${esc(st.kindLabel)}">${ss.icon}</span>
+          <div class="vtl-head">
+            <div class="vtl-title">
+              <span class="stage-kind ${st.kindClass}">${esc(st.kindLabel)}</span>
+              ${ss.dir ? `<span class="vtl-dir">${esc(ss.dir)}</span>` : ''}
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(st.title)}</span>
+            </div>
+            <span style="font-family:var(--mono);font-size:10.5px;color:var(--muted);flex-shrink:0">#${i + 1}</span>
+          </div>
+          <div class="vtl-snippet">${esc(st.snippet)}</div>
+          <div class="vtl-meta">
+            ${(st.meta || []).filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('')}
+            ${st.evoBadges || ''}
+          </div>
+        </div>`;
+      }).join('');
+
+      $('vtlContainer').querySelectorAll('.vtl-node').forEach((el) => {
+        el.onclick = () => {
+          stopReplay();
+          state.replay.index = Number(el.dataset.stageIdx);
+          updateReplayView();
+        };
+      });
+
+      $('replayPlayBtn').onclick = startReplayPlay;
+      $('replayPrevBtn').onclick = () => {
+        stopReplay();
+        if (state.replay.index > 0) state.replay.index--;
+        updateReplayView();
+      };
+      $('replayNextBtn').onclick = () => {
+        stopReplay();
+        if (state.replay.index < state.replay.stages.length - 1) state.replay.index++;
+        updateReplayView();
+      };
+      $('replayResetBtn').onclick = () => {
+        stopReplay();
+        state.replay.index = 0;
+        updateReplayView();
+      };
+      $('replaySpeed').value = String(state.replay.speed);
+      $('replaySpeed').onchange = (e) => {
+        state.replay.speed = Number(e.target.value) || 1;
+        if (state.replay.playing) {
+          stopReplay();
+          startReplayPlay();
+        }
+      };
+
+      $('content').querySelectorAll('[data-open-req]').forEach((el) => {
+        el.onclick = () => { stopReplay(); selectRequest(el.dataset.openReq); };
+      });
+
+      updateReplayView();
+    }
+
+    async function selectRequest(id) {
+      const summary = state.records.find((x) => x.id === id);
+      state.selection = { type: 'request', id, sessionId: summary?.sessionId, taskId: summary?.taskId };
+      if (summary) {
+        state.expandedSessions.add(summary.sessionId);
+        state.expandedTasks.add(`${summary.sessionId}::${summary.taskId}`);
+      }
+      renderSidebar();
+      const res = await fetch(`/_inspector/api/records/${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      state.selectedRecord = await res.json();
+      renderRequestDetail();
+    }
+
+    function renderRequestDetail() {
+      const r = state.selectedRecord;
+      if (!r) return;
+      $('detailHeader').style.display = 'flex';
+      $('tabs').style.display = 'flex';
+
+      const summary = state.records.find((x) => x.id === r.id) || {};
+      const sysCount = r.parsedRequest?.system?.length || 0;
+      const toolCount = r.parsedRequest?.tools?.length || 0;
+      const msgCount = r.parsedRequest?.messages?.length || 0;
+      const chunkCount = r.sseChunks?.length || 0;
+
+      $('detailHeader').innerHTML = `
+        <div style="min-width:0">
+          <div class="breadcrumb">Session: ${esc((summary.sessionId || '').slice(0, 22))} › Task: ${esc((summary.traceId || summary.taskId || '').slice(0, 12))} › Request</div>
+          <div class="detail-title">
+            ${statusBadge(r)}
+            <strong>${esc(r.model || r.path)}</strong>
+            <span class="badge b-proto">${esc(protoLabel(r.protocol))}</span>
+            <span class="badge b-harness">${esc(r.harness)}</span>
+            <code>${esc(r.method)} ${esc(r.targetUrl)}</code>
+          </div>
+        </div>
+        <div class="row">
+          <button id="refreshOneBtn">刷新</button>
+          <button id="deleteOneBtn" class="danger">删除</button>
+        </div>
+      `;
+      $('refreshOneBtn').onclick = () => selectRequest(r.id);
+      $('deleteOneBtn').onclick = async () => {
+        await fetch(`/_inspector/api/records/${encodeURIComponent(r.id)}`, { method: 'DELETE' });
+        state.selectedRecord = null;
+        state.selection = null;
+        $('detailHeader').style.display = 'none';
+        $('tabs').style.display = 'none';
+        $('content').innerHTML = `<div class="empty">已删除</div>`;
+      };
+
+      const tabDefs = [
+        ['overview', '总览'],
+        ['system', `System (${sysCount})`],
+        ['tools', `Tools (${toolCount})`],
+        ['messages', `Messages (${msgCount})`],
+        ['response', '响应与思考'],
+        ['sse', `SSE 流 (${chunkCount})`],
+        ['raw', 'Raw / Headers'],
+      ];
+      $('tabs').innerHTML = tabDefs.map(([k, label]) =>
+        `<button class="tab ${state.tab === k ? 'active' : ''}" data-tab="${k}">${label}</button>`
+      ).join('');
+      $('tabs').querySelectorAll('.tab').forEach((btn) => {
+        btn.onclick = () => { state.tab = btn.dataset.tab; renderRequestDetail(); };
+      });
+
+      const content = $('content');
+      if (state.tab === 'overview') content.innerHTML = renderOverview(r);
+      else if (state.tab === 'system') content.innerHTML = renderSystem(r);
+      else if (state.tab === 'tools') content.innerHTML = renderTools(r);
+      else if (state.tab === 'messages') content.innerHTML = renderMessages(r);
+      else if (state.tab === 'response') content.innerHTML = renderResponse(r);
+      else if (state.tab === 'sse') content.innerHTML = renderSse(r);
+      else if (state.tab === 'raw') content.innerHTML = renderRaw(r);
+
+      content.querySelectorAll('[data-copy]').forEach((btn) => {
+        btn.onclick = () => copyText(btn.getAttribute('data-copy'), btn);
+      });
+      const tq = $('toolSearch');
+      if (tq) {
+        tq.value = state.toolQuery;
+        tq.oninput = () => { state.toolQuery = tq.value; renderRequestDetail(); };
+      }
+    }
+
+    function renderOverview(r) {
+      const u = r.usage || {};
+      const pr = r.parsedRequest || {};
+      const resp = r.parsedResponse || {};
+      const summary = state.records.find((x) => x.id === r.id);
+      return `
+        ${r.error ? `<div class="err-box"><strong>Error:</strong> ${esc(r.error)}</div>` : ''}
+        <div class="grid">
+          <div class="stat"><div class="label">HTTP 状态</div><div class="value">${r.inProgress ? '进行中' : esc(r.status)}</div></div>
+          <div class="stat"><div class="label">首字延迟 (TTFT)</div><div class="value">${fmtMs(r.ttftMs)}</div></div>
+          <div class="stat"><div class="label">总耗时</div><div class="value">${fmtMs(r.totalMs)}</div></div>
+          <div class="stat"><div class="label">输入 / 输出 Tokens</div><div class="value">${u.input ?? '—'} / ${u.output ?? '—'}</div></div>
+          <div class="stat"><div class="label">Cache Read / Write</div><div class="value">${u.cacheRead ?? 0} / ${u.cacheWrite ?? 0}</div></div>
+          <div class="stat"><div class="label">cache_control 断点</div><div class="value">${pr.cacheBreakpoints ?? 0}</div></div>
+          <div class="stat"><div class="label">Stop Reason</div><div class="value">${esc(resp.stopReason || '—')}</div></div>
+          <div class="stat"><div class="label">Stream</div><div class="value">${r.stream ? 'true' : 'false'}</div></div>
+        </div>
+        ${renderCompositionCard(summary?.composition)}
+        <div class="card">
+          <div class="card-hd">请求参数 (thinking / effort / max_tokens / ...)</div>
+          <div class="card-bd"><pre>${esc(JSON.stringify(pr.params || {}, null, 2))}</pre></div>
+        </div>
+        ${resp.thinking ? `<div class="card"><div class="card-hd">Thinking 预览</div><div class="card-bd"><pre>${esc(resp.thinking.slice(0, 1200))}</pre></div></div>` : ''}
+        ${resp.text ? `<div class="card"><div class="card-hd">Assistant 文本预览</div><div class="card-bd"><pre>${esc(resp.text.slice(0, 1200))}</pre></div></div>` : ''}
+      `;
+    }
+
+    function renderSystem(r) {
+      const blocks = r.parsedRequest?.system || [];
+      if (!blocks.length) return `<div class="empty">此请求没有 System Prompt</div>`;
+      return blocks.map((b, i) => {
+        const text = typeof b === 'string' ? b : (b.text ?? pretty(b));
+        const cc = b.cache_control ? `<span class="badge b-cache">cache_control: ${esc(JSON.stringify(b.cache_control))}</span>` : '';
+        return `
+          <div class="card">
+            <div class="card-hd">
+              <span>Block #${i + 1}${b.role ? ` (${esc(b.role)})` : ''} · ${text.length} chars ${cc}</span>
+              <button class="copy-btn" data-copy="${esc(text)}">复制</button>
+            </div>
+            <div class="card-bd"><pre>${esc(text)}</pre></div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderTools(r) {
+      const tools = r.parsedRequest?.tools || [];
+      if (!tools.length) return `<div class="empty">此请求没有定义 Tools</div>`;
+      const q = state.toolQuery.trim().toLowerCase();
+      const filtered = tools.filter((t) => {
+        const name = t.name || t.function?.name || '';
+        const desc = t.description || t.function?.description || '';
+        return !q || `${name} ${desc}`.toLowerCase().includes(q);
+      });
+      return `
+        <div class="row" style="margin-bottom:12px">
+          <input id="toolSearch" placeholder="筛选工具名称或描述..." style="flex:1" />
+          <span style="color:var(--muted)">${filtered.length} / ${tools.length}</span>
+        </div>
+        ${filtered.map((t) => {
+          const fn = t.function || t;
+          const name = fn.name || t.type || 'tool';
+          const desc = fn.description || '';
+          const schema = fn.input_schema || fn.parameters || t;
+          const cc = t.cache_control ? `<span class="badge b-cache">cache_control</span>` : '';
+          return `
+            <details class="tool">
+              <summary>
+                <span><code>${esc(name)}</code> ${cc}</span>
+                <span style="color:var(--muted);font-weight:400;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%">${esc(desc.slice(0, 80))}</span>
+              </summary>
+              <div class="tool-body">
+                ${desc ? `<div class="tool-desc">${esc(desc)}</div>` : ''}
+                <div class="card-hd" style="border:1px solid var(--border);border-bottom:none;border-radius:6px 6px 0 0">
+                  <span>Schema</span>
+                  <button class="copy-btn" data-copy="${esc(JSON.stringify(schema, null, 2))}">复制 JSON</button>
+                </div>
+                <pre style="border:1px solid var(--border);padding:10px;border-radius:0 0 6px 6px;background:var(--bg)">${esc(JSON.stringify(schema, null, 2))}</pre>
+              </div>
+            </details>`;
+        }).join('')}
+      `;
+    }
+
+    function renderContentBlock(blk) {
+      if (typeof blk === 'string') return `<div class="blk"><pre>${esc(blk)}</pre></div>`;
+      const type = blk.type || 'block';
+      const cc = blk.cache_control ? `<span class="badge b-cache">cache_control: ${esc(JSON.stringify(blk.cache_control))}</span>` : '';
+      let body = '';
+      if (type === 'text' || type === 'input_text' || type === 'output_text') body = `<pre>${esc(blk.text || '')}</pre>`;
+      else if (type === 'thinking') body = `<pre>${esc(blk.thinking || '')}</pre>`;
+      else if (type === 'tool_use' || type === 'function_call') {
+        body = `<div style="margin-bottom:4px;font-weight:600;color:var(--amber)">${esc(blk.name)} <code style="color:var(--muted)">${esc(blk.id || blk.call_id || '')}</code></div><pre>${esc(pretty(blk.input ?? blk.arguments ?? {}))}</pre>`;
+      } else if (type === 'tool_result' || type === 'function_call_output') {
+        const c = blk.content ?? blk.output ?? '';
+        body = `<div style="margin-bottom:4px;color:var(--cyan)">tool_use_id: <code>${esc(blk.tool_use_id || blk.call_id || '')}</code>${blk.is_error ? ' <span class="badge b-err">error</span>' : ''}</div><pre>${esc(typeof c === 'string' ? c : pretty(c))}</pre>`;
+      } else if (type === 'image') {
+        body = `<span class="badge b-proto">Image (${esc(blk.source?.media_type || blk.source?.type || 'inline')})</span>`;
+      } else {
+        body = `<pre>${esc(pretty(blk))}</pre>`;
+      }
+      return `<div class="blk ${esc(type)}"><div class="blk-hd"><span>${esc(type)}</span>${cc}</div>${body}</div>`;
+    }
+
+    function renderMessages(r) {
+      const msgs = r.parsedRequest?.messages || [];
+      if (!msgs.length) return `<div class="empty">此请求没有 Messages</div>`;
+      return msgs.map((m, i) => {
+        const role = m.role || m.type || 'unknown';
+        let blocksHtml = '';
+        if (Array.isArray(m.content)) blocksHtml = m.content.map(renderContentBlock).join('');
+        else if (m.content != null) blocksHtml = renderContentBlock(m.content);
+        else blocksHtml = renderContentBlock(m);
+        if (Array.isArray(m.tool_calls)) {
+          blocksHtml += m.tool_calls.map((tc) => renderContentBlock({ type: 'tool_use', id: tc.id, name: tc.function?.name, input: tc.function?.arguments })).join('');
+        }
+        return `
+          <div class="card msg role-${esc(role)}">
+            <div class="card-hd">
+              <span>#${i + 1} · ${esc(role)}</span>
+              ${m.tool_call_id ? `<code style="color:var(--muted)">${esc(m.tool_call_id)}</code>` : ''}
+            </div>
+            <div class="card-bd">${blocksHtml}</div>
+          </div>`;
+      }).join('');
+    }
+
+    function renderResponse(r) {
+      const resp = r.parsedResponse || {};
+      const parts = [];
+      if (r.error) parts.push(`<div class="err-box"><strong>Error:</strong> ${esc(r.error)}</div>`);
+      if (resp.thinking) {
+        parts.push(`<div class="card"><div class="card-hd"><span>Thinking</span><button class="copy-btn" data-copy="${esc(resp.thinking)}">复制</button></div><div class="card-bd"><pre>${esc(resp.thinking)}</pre></div></div>`);
+      }
+      if (resp.text) {
+        parts.push(`<div class="card"><div class="card-hd"><span>Assistant Text</span><button class="copy-btn" data-copy="${esc(resp.text)}">复制</button></div><div class="card-bd"><pre>${esc(resp.text)}</pre></div></div>`);
+      }
+      if (resp.toolCalls?.length) {
+        parts.push(resp.toolCalls.map((tc) =>
+          `<div class="card"><div class="card-hd"><span>Tool Call: <code>${esc(tc.name)}</code></span><code style="color:var(--muted)">${esc(tc.id || '')}</code></div><div class="card-bd"><pre>${esc(pretty(tc.input))}</pre></div></div>`
+        ).join(''));
+      }
+      if (!parts.length) {
+        return `<div class="empty">${r.inProgress ? '响应尚未完成…' : '未解析到文本或思考内容，请查看 Raw / Headers 或 SSE 流 Tab'}</div>`;
+      }
+      return parts.join('');
+    }
+
+    function renderSse(r) {
+      const chunks = r.sseChunks || [];
+      if (!chunks.length) return `<div class="empty">此请求没有 SSE 分片（非流式或尚未收到首字节）</div>`;
+      return `
+        <table>
+          <thead><tr><th style="width:90px">偏移</th><th>Raw Chunk</th></tr></thead>
+          <tbody>
+            ${chunks.map((c) => `<tr><td class="mono">+${c.t}ms</td><td class="mono">${esc(c.data)}</td></tr>`).join('')}
+          </tbody>
+        </table>`;
+    }
+
+    function renderRaw(r) {
+      let reqPretty = r.requestRaw || '';
+      try { reqPretty = JSON.stringify(JSON.parse(r.requestRaw), null, 2); } catch {}
+      let resPretty = r.responseRaw || '';
+      try { resPretty = JSON.stringify(JSON.parse(r.responseRaw), null, 2); } catch {}
+      return `
+        <div class="card">
+          <div class="card-hd"><span>Request Headers</span><button class="copy-btn" data-copy="${esc(JSON.stringify(r.requestHeaders, null, 2))}">复制</button></div>
+          <div class="card-bd"><pre>${esc(JSON.stringify(r.requestHeaders, null, 2))}</pre></div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><span>Request Body</span><button class="copy-btn" data-copy="${esc(reqPretty)}">复制</button></div>
+          <div class="card-bd"><pre>${esc(reqPretty)}</pre></div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><span>Response Headers</span><button class="copy-btn" data-copy="${esc(JSON.stringify(r.responseHeaders, null, 2))}">复制</button></div>
+          <div class="card-bd"><pre>${esc(JSON.stringify(r.responseHeaders, null, 2))}</pre></div>
+        </div>
+        <div class="card">
+          <div class="card-hd"><span>Response Body (Raw)</span><button class="copy-btn" data-copy="${esc(resPretty)}">复制</button></div>
+          <div class="card-bd"><pre>${esc(resPretty)}</pre></div>
+        </div>`;
+    }
+
+    async function boot() {
+      const cfg = await (await fetch('/_inspector/api/config')).json();
+      $('proxyHint').innerHTML = `代理: ${esc(cfg.listen)}/v1 → ${esc(cfg.defaultUpstream)}`;
+
+      const listData = await (await fetch('/_inspector/api/records')).json();
+      state.records = listData.records || [];
+      renderSidebar();
+
+      const es = new EventSource('/_inspector/api/events');
+      es.addEventListener('connected', () => $('liveDot').classList.remove('off'));
+      es.onerror = () => $('liveDot').classList.add('off');
+      es.addEventListener('upsert', (ev) => {
+        const summary = JSON.parse(ev.data);
+        const idx = state.records.findIndex((x) => x.id === summary.id);
+        if (idx >= 0) state.records[idx] = summary;
+        else state.records.unshift(summary);
+        renderSidebar();
+        if (state.selection?.type === 'request' && state.selection.id === summary.id) selectRequest(summary.id);
+        else if (state.selection?.type === 'task' && state.selection.taskId === summary.taskId) renderTaskView(state.selection.sessionId, state.selection.taskId);
+        else if (state.selection?.type === 'session' && state.selection.sessionId === summary.sessionId) renderSessionView(state.selection.sessionId);
+      });
+      es.addEventListener('deleted', (ev) => {
+        const { id } = JSON.parse(ev.data);
+        state.records = state.records.filter((x) => x.id !== id);
+        renderSidebar();
+      });
+      es.addEventListener('cleared', () => {
+        state.records = [];
+        state.selectedRecord = null;
+        state.selection = null;
+        state.expandedSessions.clear();
+        state.expandedTasks.clear();
+        state.autoExpandedOnce = false;
+        renderSidebar();
+      });
+    }
+
+    $('modeTree').onclick = () => {
+      state.viewMode = 'tree';
+      $('modeTree').classList.add('active');
+      $('modeFlat').classList.remove('active');
+      renderSidebar();
+    };
+    $('modeFlat').onclick = () => {
+      state.viewMode = 'flat';
+      $('modeFlat').classList.add('active');
+      $('modeTree').classList.remove('active');
+      renderSidebar();
+    };
+    $('searchInput').oninput = renderSidebar;
+    $('protoFilter').onchange = renderSidebar;
+    $('showNoise').onchange = renderSidebar;
+    $('restartBtn').onclick = async () => {
+      const btn = $('restartBtn');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = '…';
+      $('liveDot').classList.add('off');
+      try {
+        await fetch('/_inspector/api/restart', { method: 'POST' });
+      } catch {
+        // connection reset expected if server restarts quickly
+      }
+      // Wait for new server to come back up, then reload
+      setTimeout(async () => {
+        for (let i = 0; i < 30; i++) {
+          try {
+            const r = await fetch('/_inspector/api/config', { cache: 'no-store' });
+            if (r.ok) {
+              location.reload();
+              return;
+            }
+          } catch {}
+          await new Promise((res) => setTimeout(res, 200));
+        }
+        btn.disabled = false;
+        btn.textContent = '↻';
+        alert('重启超时，请检查服务是否已启动');
+      }, 300);
+    };
+
+    $('clearBtn').onclick = async () => {
+      if (!confirm('确定清空所有抓包记录吗？')) return;
+      await fetch('/_inspector/api/records', { method: 'DELETE' });
+    };
+
+    // Theme switcher (light / dark / system) persisted like DeepSeek Harness Web
+    const THEME_CYCLE = ['light', 'dark', 'system'];
+    const THEME_ICON = { light: '☀', dark: '☾', system: '◐' };
+    const THEME_TITLE = { light: '当前：浅色（点击切换）', dark: '当前：深色（点击切换）', system: '当前：跟随系统（点击切换）' };
+    function applyTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      localStorage.setItem('llm-inspector-theme', t);
+      $('themeBtn').textContent = THEME_ICON[t];
+      $('themeBtn').title = THEME_TITLE[t];
+    }
+    applyTheme(localStorage.getItem('llm-inspector-theme') || 'light');
+    $('themeBtn').onclick = () => {
+      const cur = document.documentElement.getAttribute('data-theme') || 'light';
+      applyTheme(THEME_CYCLE[(THEME_CYCLE.indexOf(cur) + 1) % THEME_CYCLE.length]);
+    };
+
+    // Collapsible sidebar (like DeepSeek Harness ui-sidebar)
+    if (localStorage.getItem('llm-inspector-collapsed') === '1') $('app').classList.add('collapsed');
+    $('collapseBtn').onclick = () => {
+      const collapsed = $('app').classList.toggle('collapsed');
+      localStorage.setItem('llm-inspector-collapsed', collapsed ? '1' : '0');
+    };
+
+    boot();
+  </script>
+</body>
+</html>

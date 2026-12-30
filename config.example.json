@@ -1,0 +1,10 @@
+{
+  "port": 8787,
+  "host": "127.0.0.1",
+  "defaultUpstream": "https://api.anthropic.com",
+  "upstreams": {
+    "anthropic": "https://api.anthropic.com",
+    "openai": "https://api.openai.com",
+    "opencode-go": "https://opencode.ai/zen/go"
+  }
+}
